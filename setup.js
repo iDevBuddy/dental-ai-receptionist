@@ -1,170 +1,98 @@
 // ============================================================
-// setup.js - One-time script to create Sarah in Retell AI
+// setup.js - Create or update the Axieora receptionist in Retell AI
 //
-// Run this ONCE after deploying to Railway:
 //   node setup.js
 //
-// What it does:
-//   Step 1 → Creates the Retell LLM (the brain: prompt + tools)
-//   Step 2 → Creates the Retell Agent (the voice that uses the brain)
-//   Step 3 → Saves the Agent ID to your .env file automatically
+// First run:  creates the Retell LLM (prompt + tools) and the Agent,
+//             then writes RETELL_LLM_ID and RETELL_AGENT_ID into .env.
+// Later runs: if RETELL_LLM_ID and RETELL_AGENT_ID are set, it UPDATES
+//             them in place (use this after editing axieora-config.js).
 //
-// Prerequisites (fill these in .env first):
-//   - RETELL_API_KEY  (from app.retellai.com → API Keys)
-//   - SERVER_URL      (your Railway URL, e.g. https://yourapp.railway.app)
+// Needs in .env: RETELL_API_KEY, SERVER_URL (the deployed server URL)
 // ============================================================
 
 require('dotenv').config();
 const axios = require('axios');
 const fs = require('fs');
-const { getRetellLLMConfig, getRetellAgentConfig } = require('./sarah-config');
+const { getRetellLLMConfig, getRetellAgentConfig } = require('./axieora-config');
 
-// Retell API base URL
 const RETELL_API = 'https://api.retellai.com';
 
+function fail(message, error) {
+  console.error(`❌ ${message}`);
+  if (error?.response) console.error(JSON.stringify(error.response.data, null, 2));
+  else if (error) console.error(error.message);
+  process.exit(1);
+}
+
+function saveEnv(key, value) {
+  if (!fs.existsSync('.env')) {
+    console.log(`   ⚠️  No .env file. Save this manually: ${key}=${value}`);
+    return;
+  }
+  let env = fs.readFileSync('.env', 'utf8');
+  const line = new RegExp(`^${key}=.*$`, 'm');
+  env = line.test(env) ? env.replace(line, `${key}=${value}`) : `${env.trimEnd()}\n${key}=${value}\n`;
+  fs.writeFileSync('.env', env);
+  console.log(`   💾 ${key} saved to .env`);
+}
+
 async function main() {
-  console.log('');
-  console.log('🚀 Creating Sarah assistant in Retell AI...');
-  console.log('');
+  const { RETELL_API_KEY, SERVER_URL, RETELL_LLM_ID, RETELL_AGENT_ID } = process.env;
 
-  // ---- Check that required .env variables are set ----
-  if (!process.env.RETELL_API_KEY) {
-    console.error('❌ RETELL_API_KEY is missing from your .env file');
-    console.error('   Get it from: https://app.retellai.com → Settings → API Keys');
-    process.exit(1);
-  }
+  if (!RETELL_API_KEY) fail('RETELL_API_KEY is missing (app.retellai.com → Settings → API Keys)');
+  if (!SERVER_URL || SERVER_URL.includes('your-app')) fail('SERVER_URL must be your deployed server URL');
 
-  if (!process.env.SERVER_URL) {
-    console.error('❌ SERVER_URL is missing from your .env file');
-    console.error('   Set it to your Railway URL, e.g: https://yourapp.railway.app');
-    process.exit(1);
-  }
+  const serverUrl = SERVER_URL.replace(/\/$/, '');
+  const headers = { Authorization: `Bearer ${RETELL_API_KEY}`, 'Content-Type': 'application/json' };
+  const llmConfig = getRetellLLMConfig(serverUrl);
 
-  if (process.env.SERVER_URL.includes('your-app')) {
-    console.error('❌ SERVER_URL still has the placeholder value');
-    console.error('   Replace it with your real Railway URL');
-    process.exit(1);
-  }
+  console.log(`\n🌐 Server URL: ${serverUrl}`);
 
-  // Standard headers for all Retell API calls
-  const headers = {
-    'Authorization': `Bearer ${process.env.RETELL_API_KEY}`,
-    'Content-Type': 'application/json'
-  };
-
-  console.log(`🌐 Server URL: ${process.env.SERVER_URL}`);
-  console.log('');
-
-
-  // ============================================================
-  // STEP 1: Create the Retell LLM
-  // This is the "brain" - it holds the system prompt and tools
-  // ============================================================
-  console.log('📝 Step 1: Creating LLM (brain + tools)...');
-
-  let llmId;
-
-  try {
-    const llmConfig = getRetellLLMConfig(process.env.SERVER_URL);
-
-    const llmResponse = await axios.post(
-      `${RETELL_API}/create-retell-llm`,
-      llmConfig,
-      { headers }
-    );
-
-    llmId = llmResponse.data.llm_id;
-    console.log(`   ✅ LLM created! ID: ${llmId}`);
-    console.log('');
-
-  } catch (error) {
-    console.error('❌ Failed to create LLM');
-    if (error.response) {
-      console.error('   Status:', error.response.status);
-      console.error('   Error:', JSON.stringify(error.response.data, null, 2));
-    } else {
-      console.error('   Error:', error.message);
-    }
-    process.exit(1);
-  }
-
-
-  // ============================================================
-  // STEP 2: Create the Retell Agent
-  // This is the "voice" - it uses the LLM we just created
-  // ============================================================
-  console.log('🎙️  Step 2: Creating Agent (voice + call settings)...');
-
-  let agentId;
-
-  try {
-    const agentConfig = getRetellAgentConfig(llmId);
-
-    const agentResponse = await axios.post(
-      `${RETELL_API}/create-agent`,
-      agentConfig,
-      { headers }
-    );
-
-    agentId = agentResponse.data.agent_id;
-    const agentName = agentResponse.data.agent_name;
-
-    console.log(`   ✅ Agent created!`);
-    console.log(`      Name:     ${agentName}`);
-    console.log(`      Agent ID: ${agentId}`);
-    console.log(`      LLM ID:   ${llmId}`);
-    console.log('');
-
-  } catch (error) {
-    console.error('❌ Failed to create Agent');
-    if (error.response) {
-      console.error('   Status:', error.response.status);
-      console.error('   Error:', JSON.stringify(error.response.data, null, 2));
-    } else {
-      console.error('   Error:', error.message);
-    }
-    process.exit(1);
-  }
-
-
-  // ============================================================
-  // STEP 3: Save the Agent ID to .env automatically
-  // ============================================================
-  console.log('💾 Step 3: Saving Agent ID to .env...');
-
-  if (fs.existsSync('.env')) {
-    let envContent = fs.readFileSync('.env', 'utf8');
-
-    if (envContent.includes('RETELL_AGENT_ID=')) {
-      // Update the existing line
-      envContent = envContent.replace(
-        /RETELL_AGENT_ID=.*/,
-        `RETELL_AGENT_ID=${agentId}`
+  // ---- Update existing agent ----
+  if (RETELL_LLM_ID && RETELL_AGENT_ID) {
+    console.log('🔄 Updating existing LLM and agent...');
+    try {
+      await axios.patch(`${RETELL_API}/update-retell-llm/${RETELL_LLM_ID}`, llmConfig, { headers });
+      console.log(`   ✅ LLM updated (${RETELL_LLM_ID})`);
+      await axios.patch(
+        `${RETELL_API}/update-agent/${RETELL_AGENT_ID}`,
+        getRetellAgentConfig(RETELL_LLM_ID, serverUrl),
+        { headers }
       );
-    } else {
-      // Add a new line
-      envContent += `\nRETELL_AGENT_ID=${agentId}`;
+      console.log(`   ✅ Agent updated (${RETELL_AGENT_ID})`);
+    } catch (error) {
+      fail('Update failed', error);
     }
-
-    fs.writeFileSync('.env', envContent);
-    console.log(`   ✅ Saved RETELL_AGENT_ID to .env!`);
-  } else {
-    console.log(`   ⚠️  No .env file found. Save this manually:`);
-    console.log(`      RETELL_AGENT_ID=${agentId}`);
+    console.log('\n🎉 Done. The next website call uses the new prompt.\n');
+    return;
   }
 
-  console.log('');
-  console.log('🎉 Setup complete! Sarah is ready in Retell AI.');
-  console.log('');
-  console.log('📋 Next steps:');
-  console.log('   1. Go to https://app.retellai.com');
-  console.log('   2. Click "Phone Numbers" in the sidebar');
-  console.log('   3. Buy or import a phone number');
-  console.log('   4. Click on your phone number → set Agent to "Sarah"');
-  console.log('   5. Save → Then call the number to test!');
-  console.log('');
-  console.log('💡 Tip: Make sure your Railway server is running before calling!');
-  console.log('');
+  // ---- First-time create ----
+  console.log('📝 Creating LLM (prompt + tools)...');
+  let llmId;
+  try {
+    const r = await axios.post(`${RETELL_API}/create-retell-llm`, llmConfig, { headers });
+    llmId = r.data.llm_id;
+    console.log(`   ✅ LLM ${llmId}`);
+    saveEnv('RETELL_LLM_ID', llmId);
+  } catch (error) {
+    fail('Failed to create LLM', error);
+  }
+
+  console.log('🎙️  Creating agent (voice + call limits)...');
+  try {
+    const r = await axios.post(`${RETELL_API}/create-agent`, getRetellAgentConfig(llmId, serverUrl), { headers });
+    console.log(`   ✅ Agent ${r.data.agent_id} (${r.data.agent_name})`);
+    saveEnv('RETELL_AGENT_ID', r.data.agent_id);
+  } catch (error) {
+    fail('Failed to create agent', error);
+  }
+
+  console.log('\n🎉 Created. Next:');
+  console.log('   1. Add RETELL_LLM_ID and RETELL_AGENT_ID to the server host variables (Railway).');
+  console.log('   2. Redeploy the server.');
+  console.log('   3. Set VITE_RECEPTIONIST_URL on the axieora-web Vercel project to SERVER_URL.\n');
 }
 
 main();

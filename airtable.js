@@ -1,131 +1,67 @@
 // ============================================================
-// airtable.js - All database operations
+// airtable.js - Stores AI Systems Review requests in Airtable
 //
-// This file handles:
-// 1. Reading doctors from the Doctors table
-// 2. Checking existing appointments for a date
-// 3. Creating new appointment records
+// Table: "Review Requests" (created by: node airtable-setup.js)
+// If Airtable is not configured, requests are logged to the
+// server console instead, so a local run never crashes.
 // ============================================================
 
 const Airtable = require('airtable');
 
-// Connect to Airtable using credentials from .env
-const base = new Airtable({
-  apiKey: process.env.AIRTABLE_API_KEY
-}).base(process.env.AIRTABLE_BASE_ID);
+const TABLE = process.env.AIRTABLE_TABLE_NAME || 'Review Requests';
+const configured = Boolean(process.env.AIRTABLE_API_KEY && process.env.AIRTABLE_BASE_ID);
 
-// Simple cache for doctors list - doctors don't change often
-// This saves ~500ms on every availability check
-let _doctorsCache = null;
-let _cacheTime = null;
-const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+const base = configured
+  ? new Airtable({ apiKey: process.env.AIRTABLE_API_KEY }).base(process.env.AIRTABLE_BASE_ID)
+  : null;
 
+// Airtable formula strings are single-quoted; escape anything user-supplied.
+function q(value) {
+  return String(value).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+}
 
-// ============================================================
-// getDoctors()
-// Reads all doctors from the Doctors table in Airtable
-// Returns: array of doctor objects
-// ============================================================
-async function getDoctors() {
-  // Return cached data if still fresh — avoids Airtable round trip
-  if (_doctorsCache && _cacheTime && (Date.now() - _cacheTime < CACHE_TTL)) {
-    console.log(`📋 Doctors from cache (${_doctorsCache.length} doctors)`);
-    return _doctorsCache;
+// Save one review request. Returns the Airtable record id (or a local id).
+async function saveReviewRequest(lead) {
+  const fields = {
+    Name: lead.name,
+    Email: lead.email,
+    Company: lead.company || '',
+    Role: lead.role || '',
+    Need: lead.need,
+    Service: lead.serviceInterest || 'not_sure',
+    Preferred_Time: lead.preferredTime || '',
+    Phone: lead.phone || '',
+    Call_ID: lead.callId || '',
+    Status: 'New',
+    Source: 'Website voice agent'
+  };
+
+  if (!configured) {
+    console.log('📝 [Airtable not configured] Review request:', fields);
+    return `local-${Date.now()}`;
   }
 
-  const doctors = [];
-
-  // .select() fetches records, .eachPage() loops through them
-  await base('Doctors').select({
-    view: 'Grid view'
-  }).eachPage((records, fetchNextPage) => {
-    records.forEach(record => {
-      doctors.push({
-        id: record.id,
-        name: record.get('Name') || 'Unknown',
-        specialty: record.get('Specialty') || 'General Dentistry',
-        availableDays: record.get('Available_Days') || 'Monday to Friday',
-        availableHours: record.get('Available_Hours') || '9:00 AM - 5:00 PM'
-      });
-    });
-    fetchNextPage();
-  });
-
-  // Save to cache
-  _doctorsCache = doctors;
-  _cacheTime = Date.now();
-
-  console.log(`📋 Found ${doctors.length} doctors in Airtable (cached)`);
-  return doctors;
+  const record = await base(TABLE).create(fields, { typecast: true });
+  console.log(`✅ Review request saved: ${record.id}`);
+  return record.id;
 }
 
+// After the call ends, attach the transcript to the request made on that call.
+async function attachTranscript(callId, transcript, durationSec) {
+  if (!configured || !callId) return false;
 
-// ============================================================
-// checkAppointments(date)
-// Gets all booked appointments for a specific date
-// This lets us know which time slots are already taken
-//
-// date: string in YYYY-MM-DD format (e.g. "2024-02-15")
-// Returns: array of appointment objects
-// ============================================================
-async function checkAppointments(date) {
-  const appointments = [];
+  const records = await base(TABLE)
+    .select({ filterByFormula: `{Call_ID} = '${q(callId)}'`, maxRecords: 1 })
+    .firstPage();
 
-  // Airtable formula to filter by date
-  // IS_SAME checks if the date field matches our date
-  const filterFormula = `IS_SAME({Date}, DATETIME_PARSE('${date}'), 'day')`;
+  if (records.length === 0) return false;
 
-  await base('Appointments').select({
-    filterByFormula: filterFormula
-  }).eachPage((records, fetchNextPage) => {
-    records.forEach(record => {
-      appointments.push({
-        id: record.id,
-        patientName: record.get('Patient_Name') || '',
-        doctor: record.get('Doctor') || '',
-        date: record.get('Date') || '',
-        time: record.get('Time') || '',
-        status: record.get('Status') || 'Confirmed'
-      });
-    });
-    fetchNextPage();
+  await base(TABLE).update(records[0].id, {
+    Transcript: String(transcript || '').slice(0, 90000),
+    Call_Seconds: durationSec
   });
-
-  console.log(`📅 Found ${appointments.length} existing appointments on ${date}`);
-  return appointments;
+  console.log(`🧾 Transcript attached to ${records[0].id}`);
+  return true;
 }
 
-
-// ============================================================
-// bookAppointment(details)
-// Creates a new appointment record in the Appointments table
-//
-// details: { patientName, patientPhone, doctor, date, time }
-// Returns: the created appointment object
-// ============================================================
-async function bookAppointment({ patientName, patientPhone, doctor, date, time }) {
-  // Create the record in Airtable
-  // Field names here must EXACTLY match your Airtable column names
-  const record = await base('Appointments').create({
-    'Patient_Name': patientName,
-    'Patient_Phone': patientPhone || 'Not provided',
-    'Doctor': doctor,
-    'Date': date,           // Must be YYYY-MM-DD format
-    'Time': time,
-    'Status': 'Confirmed'   // Default status
-  });
-
-  console.log(`✅ Appointment booked! Record ID: ${record.id}`);
-
-  return {
-    id: record.id,
-    patientName,
-    doctor,
-    date,
-    time
-  };
-}
-
-
-// Export functions so other files can use them
-module.exports = { getDoctors, checkAppointments, bookAppointment };
+module.exports = { saveReviewRequest, attachTranscript, airtableConfigured: configured };

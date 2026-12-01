@@ -1,69 +1,76 @@
 // ============================================================
-// index.js - Main entry point for the server
-//
-// This is the file that starts everything.
-// Run it with: node index.js
+// index.js - Axieora AI receptionist server
+// Run with: node index.js
 // ============================================================
 
-// Load all environment variables from the .env file
-// This MUST be the very first line before anything else
 require('dotenv').config();
 
 const express = require('express');
 const path = require('path');
+const routes = require('./routes');
+const { AGENT_NAME } = require('./axieora-config');
+const { airtableConfigured } = require('./airtable');
+
 const app = express();
 
+// Railway / Render sit behind a proxy; trust it so req.ip is the visitor.
+app.set('trust proxy', 1);
+
 // -------------------------------------------------------
-// CORS - Allow any website to talk to this server
-// This is needed so demo.html can call /start-call
-// even when opened from a different domain or localhost
+// CORS - only the Axieora site (and local dev) may start calls.
+// ALLOWED_ORIGINS is a comma-separated list.
 // -------------------------------------------------------
+const allowedOrigins = (process.env.ALLOWED_ORIGINS ||
+  'https://www.axieora.com,https://axieora.com,http://localhost:5173,http://localhost:4173')
+  .split(',')
+  .map((o) => o.trim().replace(/\/$/, ''))
+  .filter(Boolean);
+
+// Vercel preview deploys of axieora-web (axieora-web-*.vercel.app)
+const PREVIEW_RE = /^https:\/\/axieora-web(-[a-z0-9-]+)?\.vercel\.app$/;
+
 app.use((req, res, next) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  // Handle preflight requests (browser sends OPTIONS before POST)
-  if (req.method === 'OPTIONS') return res.sendStatus(200);
+  const origin = req.get('origin');
+  if (origin && (allowedOrigins.includes(origin) || PREVIEW_RE.test(origin))) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  }
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
 });
 
-// This middleware lets Express read JSON data from incoming requests
-app.use(express.json());
+// Keep the raw body: Retell's signature is computed over the exact bytes.
+app.use(
+  express.json({
+    limit: '1mb',
+    verify: (req, _res, buf) => {
+      req.rawBody = buf.toString('utf8');
+    }
+  })
+);
 
-// Import our webhook routes
-const routes = require('./routes');
-
-// Connect the routes to the app
 app.use('/', routes);
 
-// -------------------------------------------------------
-// Serve demo.html at /demo
-// Visit: https://your-railway-url.railway.app/demo
-// -------------------------------------------------------
-app.get('/demo', (req, res) => {
+app.get('/demo', (_req, res) => {
   res.sendFile(path.join(__dirname, 'demo.html'));
 });
 
-// Simple health check route
-app.get('/', (req, res) => {
+app.get('/', (_req, res) => {
   res.json({
     status: 'running',
-    message: 'Dental AI Receptionist - Sarah is ready!',
+    agent: `${AGENT_NAME} - Axieora AI receptionist`,
+    voiceConfigured: Boolean(process.env.RETELL_API_KEY && process.env.RETELL_AGENT_ID),
+    airtableConfigured,
     timestamp: new Date().toISOString()
   });
 });
 
-// Start the server
 const PORT = process.env.PORT || 3000;
-
 app.listen(PORT, () => {
-  console.log('');
-  console.log('✅ Server started successfully!');
-  console.log(`   Running on port: ${PORT}`);
-  console.log(`   Health check:    http://localhost:${PORT}/`);
-  console.log(`   Demo page:       http://localhost:${PORT}/demo`);
-  console.log(`   Webhook URL:     http://localhost:${PORT}/webhook/retell`);
-  console.log('');
-  console.log('🦷 Sarah is ready to answer calls!');
-  console.log('');
+  console.log(`\n✅ Axieora receptionist (${AGENT_NAME}) on port ${PORT}`);
+  console.log(`   Health:  http://localhost:${PORT}/`);
+  console.log(`   Demo:    http://localhost:${PORT}/demo`);
+  console.log(`   Webhook: http://localhost:${PORT}/webhook/retell\n`);
 });

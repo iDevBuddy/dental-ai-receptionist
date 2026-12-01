@@ -1,16 +1,21 @@
 {
-  "name": "dental-ai-receptionist",
+  "name": "axieora-ai-receptionist",
   "version": "1.0.0",
-  "description": "Sarah - AI voice receptionist for dental clinic",
+  "description": "Ava - AI voice receptionist for the Axieora website (Retell AI + Airtable)",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js"
+    "start": "node index.js",
+    "setup": "node setup.js",
+    "setup:airtable": "node airtable-setup.js"
   },
   "dependencies": {
-    "express": "^4.18.2",
     "airtable": "^0.12.2",
-    "openai": "^4.28.0",
+    "axios": "^1.6.7",
     "dotenv": "^16.3.1",
-    "axios": "^1.6.7"
+    "express": "^4.18.2",
+    "retell-sdk": "^6.2.25"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }

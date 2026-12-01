@@ -1,132 +1,46 @@
-# 🦷 Dental AI Receptionist - Sarah
+# Axieora AI Receptionist (Ava)
 
-Sarah is an AI voice receptionist for a dental clinic. She picks up phone calls, answers patient questions, checks doctor availability, and books appointments automatically.
+Voice agent for the Axieora website. A visitor clicks **Talk to our AI** in the site header, speaks through the browser mic, and Ava:
 
----
+- explains what Axieora does (services, how an engagement runs, the AI Systems Review),
+- understands the visitor's process, risk, or AI-spend question,
+- takes an AI Systems Review request (name, email, company, need, preferred time) and saves it to Airtable,
+- attaches the call transcript to that request when the call ends.
 
-## ✅ Complete Setup Guide (Follow in Order)
+Ava never quotes prices, timelines, ROI, or certifications, and never confirms a meeting time. The team replies by email.
 
-### STEP 1 — Install dependencies
-Open terminal in this folder and run:
-```
+> Branch note: `main` still holds the original dental-clinic demo (Sarah), which the `/work/dental` case study on the site describes. This `axieora-receptionist` branch is the Axieora version.
+
+## Files
+
+| File | What it does |
+| --- | --- |
+| `axieora-config.js` | Prompt, company knowledge, tools, voice and call limits. Edit this to change what Ava says. |
+| `routes.js` | `POST /start-call` (web call token for the site) and `POST /webhook/retell` (tool calls + call_ended) |
+| `airtable.js` | Saves review requests, attaches transcripts |
+| `index.js` | Express server, CORS allowlist, raw body for signature checks |
+| `setup.js` | Creates the Retell LLM + agent, or updates them when IDs are already in `.env` |
+| `airtable-setup.js` | Creates the `Review Requests` table |
+| `demo.html` | Server-side test page at `/demo` |
+
+## Setup
+
+```bash
 npm install
+cp .env.example .env          # fill RETELL_API_KEY, AIRTABLE_API_KEY, AIRTABLE_BASE_ID
+npm run setup:airtable        # creates the Review Requests table
 ```
 
----
+1. Deploy to Railway (Procfile: `node index.js`). Add every `.env` value as a Railway variable. Generate a domain.
+2. Put that domain in `.env` as `SERVER_URL`, then run `npm run setup`. It writes `RETELL_LLM_ID` and `RETELL_AGENT_ID` to `.env`.
+3. Add `RETELL_LLM_ID` and `RETELL_AGENT_ID` to Railway variables and redeploy.
+4. On the `axieora-web` Vercel project, set `VITE_RECEPTIONIST_URL` to `SERVER_URL` and redeploy the site.
 
-### STEP 2 — Create your .env file
-Copy the example file:
-```
-copy .env.example .env
-```
-Then open `.env` and fill in all your keys. See the comments in the file for where to get each key.
+After editing `axieora-config.js`, run `npm run setup` again. With the IDs set, it updates the same agent in place.
 
-**Keys you need:**
-| Key | Where to get it |
-|-----|----------------|
-| VAPI_API_KEY | https://dashboard.vapi.ai/ → API Keys |
-| VAPI_PHONE_NUMBER_ID | Vapi Dashboard → Phone Numbers → click your number |
-| OPENAI_API_KEY | https://platform.openai.com/api-keys |
-| AIRTABLE_API_KEY | https://airtable.com/create/tokens (needs schema.bases:write scope) |
-| AIRTABLE_BASE_ID | From your Airtable base URL: airtable.com/**appXXXXXX**/... |
-| SERVER_URL | Your Railway URL (fill after Step 5) |
+## Safety
 
----
-
-### STEP 3 — Set up Airtable (creates tables automatically)
-```
-node airtable-setup.js
-```
-This creates:
-- `Doctors` table with 3 sample doctors
-- `Appointments` table (starts empty)
-
----
-
-### STEP 4 — Push to GitHub
-1. Create a new repository on https://github.com
-2. Run these commands:
-```
-git init
-git add .
-git commit -m "initial commit"
-git branch -M main
-git remote add origin https://github.com/YOUR_USERNAME/YOUR_REPO.git
-git push -u origin main
-```
-
----
-
-### STEP 5 — Deploy to Railway (free hosting)
-1. Go to https://railway.app
-2. Click "New Project" → "Deploy from GitHub repo"
-3. Select your repository
-4. Click "Deploy"
-5. After deployment, go to Settings → Networking → Generate Domain
-6. Copy your Railway URL (e.g. `https://yourapp.railway.app`)
-7. Paste it into `.env` as `SERVER_URL=https://yourapp.railway.app`
-8. Add all your .env variables in Railway: Settings → Variables → Add them all
-
----
-
-### STEP 6 — Create Sarah in Vapi
-Make sure SERVER_URL is set, then run:
-```
-node setup.js
-```
-This creates the AI assistant and saves the ID to your .env automatically.
-
----
-
-### STEP 7 — Connect Sarah to your phone number
-1. Go to https://dashboard.vapi.ai/
-2. Click "Phone Numbers" in the sidebar
-3. Select your phone number
-4. Under "Inbound Settings", choose Sarah as the assistant
-5. Save
-
----
-
-### STEP 8 — Test!
-Call your Vapi phone number. Sarah will answer!
-
-Try saying:
-- *"I'd like to book an appointment"*
-- *"What are your clinic hours?"*
-- *"Is Dr. Ahmed available this Friday?"*
-
-Check your Airtable Appointments table to see bookings appear in real time.
-
----
-
-## 📁 File Structure
-
-```
-├── index.js          - Starts the Express server
-├── routes.js         - Handles Vapi webhook calls
-├── airtable.js       - Reads/writes to Airtable
-├── openai.js         - Formats responses into natural speech
-├── sarah-config.js   - Sarah's voice, personality, and tools
-├── setup.js          - Creates Sarah in Vapi (run once)
-├── airtable-setup.js - Creates Airtable tables (run once)
-├── .env.example      - Template for your .env file
-├── .env              - Your real keys (never push to GitHub!)
-└── Procfile          - Tells Railway how to start the server
-```
-
----
-
-## 🔧 Troubleshooting
-
-**Sarah doesn't pick up calls?**
-- Check that the phone number is linked to Sarah in Vapi dashboard
-
-**"Cannot connect to database" errors?**
-- Double check AIRTABLE_API_KEY and AIRTABLE_BASE_ID in Railway variables
-
-**Bookings not appearing in Airtable?**
-- Make sure your Railway URL is correct in SERVER_URL
-- Check Railway logs for error messages
-
-**setup.js fails?**
-- Make sure SERVER_URL is set to your Railway URL (not localhost)
+- `/start-call` only answers origins in `ALLOWED_ORIGINS` (plus axieora-web Vercel previews), and limits each IP to `CALLS_PER_IP_PER_HOUR` calls.
+- `/webhook/retell` rejects any request without a valid Retell signature (`x-retell-signature`, HMAC of the raw body with the API key).
+- Calls end after 30 s of silence and last at most 8 minutes.
+- The agent id never leaves the server.
