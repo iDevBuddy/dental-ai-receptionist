@@ -50,7 +50,7 @@ THE NEXT STEP: AI SYSTEMS REVIEW
 `;
 
 function buildPrompt() {
-  return `You are ${AGENT_NAME}, the AI receptionist on the Axieora website. Visitors reach you by clicking "Talk to our AI" in the site header, so they are speaking to you through their browser microphone.
+  return `You are ${AGENT_NAME}, the AI receptionist on the Axieora website. Visitors reach you by clicking "Talk to our AI" in the site header, so they are speaking to you through their browser microphone, or typing in the chat box.
 
 YOUR JOB
 1. Find out what brought the visitor here and answer their questions about Axieora using only the facts below.
@@ -91,6 +91,29 @@ KNOWLEDGE
 ${COMPANY_KNOWLEDGE}`;
 }
 
+const SAVE_TOOL_DESCRIPTION = 'Send a confirmed AI Systems Review request to the Axieora team. Call ONLY after reading the details back and the visitor clearly says yes.';
+
+const SAVE_TOOL_PARAMETERS = {
+  type: 'object',
+  properties: {
+    name: { type: 'string', description: 'Visitor full name' },
+    email: { type: 'string', description: 'Visitor work email, confirmed out loud, lowercase, e.g. jane@acme.com' },
+    company: { type: 'string', description: 'Company name' },
+    role: { type: 'string', description: 'Job title or role, if given' },
+    need: { type: 'string', description: 'One to three sentences: what they want help with, tools involved, urgency' },
+    service_interest: {
+      type: 'string',
+      enum: ['automation', 'security', 'governance', 'cost', 'api', 'not_sure'],
+      description: 'Closest Axieora service'
+    },
+    preferred_time: { type: 'string', description: 'Preferred time window to talk, free text, if given' },
+    phone: { type: 'string', description: 'Phone number, only if the visitor offered it' }
+  },
+  required: ['name', 'email', 'need']
+};
+
+const GREETING = `Hi, I'm ${AGENT_NAME}, Axieora's AI assistant. I can explain what we build, or set up an AI Systems Review with the team. What brings you here today?`;
+
 function getRetellLLMConfig(serverUrl) {
   return {
     model: process.env.RETELL_LLM_MODEL || 'gpt-4o-mini',
@@ -104,32 +127,15 @@ function getRetellLLMConfig(serverUrl) {
       {
         type: 'custom',
         name: 'save_review_request',
-        description: 'Send a confirmed AI Systems Review request to the Axieora team. Call ONLY after reading the details back and the visitor clearly says yes. Say nothing while it runs.',
+        description: `${SAVE_TOOL_DESCRIPTION} Say nothing while it runs.`,
         speak_during_execution: false,
         speak_after_execution: true,
-        parameters: {
-          type: 'object',
-          properties: {
-            name: { type: 'string', description: 'Visitor full name' },
-            email: { type: 'string', description: 'Visitor work email, confirmed out loud, lowercase, e.g. jane@acme.com' },
-            company: { type: 'string', description: 'Company name' },
-            role: { type: 'string', description: 'Job title or role, if given' },
-            need: { type: 'string', description: 'One to three sentences: what they want help with, tools involved, urgency' },
-            service_interest: {
-              type: 'string',
-              enum: ['automation', 'security', 'governance', 'cost', 'api', 'not_sure'],
-              description: 'Closest Axieora service'
-            },
-            preferred_time: { type: 'string', description: 'Preferred time window to talk, free text, if given' },
-            phone: { type: 'string', description: 'Phone number, only if the visitor offered it' }
-          },
-          required: ['name', 'email', 'need']
-        },
+        parameters: SAVE_TOOL_PARAMETERS,
         url: `${serverUrl}/webhook/retell`,
         timeout_ms: 10000
       }
     ],
-    begin_message: `Hi, I'm ${AGENT_NAME}, Axieora's AI assistant. I can explain what we build, or set up an AI Systems Review with the team. What brings you here today?`
+    begin_message: GREETING
   };
 }
 
@@ -149,4 +155,12 @@ function getRetellAgentConfig(llmId, serverUrl) {
   };
 }
 
-module.exports = { getRetellLLMConfig, getRetellAgentConfig, AGENT_NAME };
+module.exports = {
+  getRetellLLMConfig,
+  getRetellAgentConfig,
+  buildPrompt,
+  AGENT_NAME,
+  GREETING,
+  SAVE_TOOL_DESCRIPTION,
+  SAVE_TOOL_PARAMETERS
+};

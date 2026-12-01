@@ -8,8 +8,10 @@ require('dotenv').config();
 const express = require('express');
 const path = require('path');
 const routes = require('./routes');
+const chat = require('./chat');
 const { AGENT_NAME } = require('./axieora-config');
 const { airtableConfigured } = require('./airtable');
+const { leadsWebhookConfigured } = require('./leads');
 
 const app = express();
 
@@ -51,6 +53,7 @@ app.use(
   })
 );
 
+app.use('/', chat);
 app.use('/', routes);
 
 app.get('/demo', (_req, res) => {
@@ -61,8 +64,10 @@ app.get('/', (_req, res) => {
   res.json({
     status: 'running',
     agent: `${AGENT_NAME} - Axieora AI receptionist`,
-    voiceConfigured: Boolean(process.env.RETELL_API_KEY && process.env.RETELL_AGENT_ID),
-    airtableConfigured,
+    engine: process.env.RETELL_API_KEY && process.env.RETELL_AGENT_ID ? 'retell' : 'free',
+    chatConfigured: Boolean(process.env.OPENROUTER_API_KEY),
+    retellConfigured: Boolean(process.env.RETELL_API_KEY && process.env.RETELL_AGENT_ID),
+    leads: leadsWebhookConfigured ? 'webhook' : airtableConfigured ? 'airtable' : 'log only',
     timestamp: new Date().toISOString()
   });
 });

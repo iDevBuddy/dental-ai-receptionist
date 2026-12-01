@@ -1,7 +1,7 @@
 {
   "name": "axieora-ai-receptionist",
   "version": "1.0.0",
-  "description": "Ava - AI voice receptionist for the Axieora website (Retell AI + Airtable)",
+  "description": "Ava - AI assistant for the Axieora website (free OpenRouter models + HeyGen voice; Retell optional)",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
